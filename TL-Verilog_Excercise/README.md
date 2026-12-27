@@ -208,78 +208,127 @@ logic. Warnings should not be confused with compilation errors. The
 final source above includes the word-index check in `$match` and
 connects `$failed` to the comparison result.
 
-## 7. What to demonstrate in the video
+## 7. Design Explanation and Working Principle
 
-The demo should explain the design and show the actual Makerchip
-simulation. A suggested recording sequence is below.
+### 7.1 Preloaded Memory Word
 
-### Part 1 --- Introduce the exercise
+The implementation uses a preloaded 32-bit memory word:
 
--   State that this is a TL-Verilog implementation of LBU (Load Byte
-    Unsigned), completed after the RISC-V MYTH workshop task.
--   Explain that the objective is to select one byte from a 32-bit word
-    and zero-extend it to 32 bits.
-
-### Part 2 --- Show the preloaded word
-
--   Show `$mem_word = 32'h80CC2211` in the source or waveform.
--   Explain the little-endian byte order:
-    -   address `0x10` contains `0x11`;
-    -   address `0x11` contains `0x22`;
-    -   address `0x12` contains `0xCC`;
-    -   address `0x13` contains `0x80`.
-
-### Part 3 --- Explain word index and byte offset
-
-Show `$byte_addr`, `$byte_offset`, and `$word_index` in the waveform.
-
-Explain:
-
--   `address[31:2]` identifies the 32-bit word.
--   `address[1:0]` selects the byte within that word.
--   The byte addresses change from `0x10` through `0x13`.
--   The word index remains fixed at `4`, because all four byte addresses
-    belong to the same aligned 32-bit word.
-
-This is the central point the exercise asks you to demonstrate: **the
-word index stays fixed while the two least-significant address bits
-select the four different bytes.**
-
-### Part 4 --- Show byte selection
-
-Point to `$selected_byte` in the waveform and show the sequence:
-
-``` text
-0x11 -> 0x22 -> 0xCC -> 0x80
+```verilog
+$mem_word[31:0] = 32'h80CC2211;
 ```
 
-Explain that the two-bit byte offset controls the four-way
-byte-selection logic.
+The word contains four 8-bit bytes. Since the data is stored in little-endian order, the least-significant byte occupies the lowest byte address.
 
-### Part 5 --- Explain zero-extension and why the final result is 128
+| Byte Address | Data |
+|---|---|
+| `0x10` | `0x11` |
+| `0x11` | `0x22` |
+| `0x12` | `0xCC` |
+| `0x13` | `0x80` |
 
-Show `$lbu_result` and explain that LBU is unsigned, so the selected
-byte is concatenated with 24 zero bits.
+### 7.2 Word Index and Byte Offset
 
-For the last offset:
+A 32-bit word occupies four consecutive byte addresses. The address is divided into:
 
-``` text
-selected_byte = 8'h80
-lbu_result    = 32'h00000080
+- **Word index (`address[31:2]`):** Identifies the 32-bit word.
+- **Byte offset (`address[1:0]`):** Identifies the individual byte within that word.
+
+For the four consecutive byte addresses, the address breakdown is:
+
+| Byte Address | Word Index | Byte Offset |
+|---|---:|---|
+| `0x10` | 4 | `00` |
+| `0x11` | 4 | `01` |
+| `0x12` | 4 | `10` |
+| `0x13` | 4 | `11` |
+
+The word index remains constant at `4`, while the two least-significant address bits change to select the four different bytes.
+
+### 7.3 Byte Selection Logic
+
+The two-bit byte offset controls a four-way multiplexer that selects one of the four bytes from the preloaded memory word.
+
+| Byte Offset | Selected Data |
+|---|---|
+| `00` | `$mem_word[7:0]` = `0x11` |
+| `01` | `$mem_word[15:8]` = `0x22` |
+| `10` | `$mem_word[23:16]` = `0xCC` |
+| `11` | `$mem_word[31:24]` = `0x80` |
+
+The selected byte changes according to the byte offset, while the original 32-bit memory word remains unchanged.
+
+### 7.4 Zero-Extension
+
+LBU (Load Byte Unsigned) loads an 8-bit value and extends it to 32 bits by filling the upper 24 bits with zeros.
+
+The zero-extension operation is implemented using:
+
+```verilog
+$lbu_result[31:0] = {24'b0, $selected_byte};
 ```
 
-Explain that hexadecimal `0x80` equals decimal `128`. Since this is an
-unsigned load, the upper 24 bits are zeros. It is not sign-extended.
+The resulting values are:
 
-### Part 6 --- Show verification
+| Selected Byte | 32-bit LBU Result |
+|---|---|
+| `0x11` | `0x00000011` |
+| `0x22` | `0x00000022` |
+| `0xCC` | `0x000000CC` |
+| `0x80` | `0x00000080` |
 
--   Show `$expected` alongside `$lbu_result`.
--   Show `$match` asserted.
--   Show that `$word_index` stays at `4`.
--   Show the simulator's successful completion message:
-    `Simulation PASSED!!!`.
+**Why does the final result equal 128?**
 
-### Suggested closing statement
+For the fourth byte, the selected value is `0x80`.
+
+```text
+Selected byte : 8'h80
+LBU result    : 32'h00000080
+Decimal value : 128
+```
+
+Hexadecimal `0x80` represents decimal 128. Since LBU performs an unsigned load, the upper 24 bits are filled with zeros rather than sign-extended.
+
+Thus, the final result is `0x00000080`, not `0xFFFFFF80`.
+
+### 7.5 Simulation and Waveform Analysis
+
+The Makerchip simulation waveform demonstrates the operation of the LBU datapath.
+
+The following signals are used to observe and verify the implementation:
+
+| Signal | Function |
+|---|---|
+| `$count` | Generates the sequence of byte offsets. |
+| `$byte_addr` | Generates consecutive byte addresses starting at `0x10`. |
+| `$byte_offset` | Selects the byte within the 32-bit word. |
+| `$word_index` | Identifies the memory word and remains fixed at `4`. |
+| `$mem_word` | Holds the preloaded value `0x80CC2211`. |
+| `$selected_byte` | Represents the selected 8-bit byte. |
+| `$lbu_result` | Contains the zero-extended 32-bit result. |
+| `$expected` | Holds the expected output for each byte offset. |
+| `$match` | Indicates whether the actual output matches the expected value. |
+
+The waveform confirms the following sequence:
+
+| Offset | Selected Byte | LBU Result |
+|---|---|---|
+| `00` | `0x11` | `0x00000011` |
+| `01` | `0x22` | `0x00000022` |
+| `10` | `0xCC` | `0x000000CC` |
+| `11` | `0x80` | `0x00000080` |
+
+The simulation completed successfully, confirming the expected byte-selection and zero-extension behavior.
+
+### 7.6 Conclusion
+
+The TL-Verilog implementation successfully demonstrates the LBU datapath using a preloaded 32-bit memory word.
+
+The four bytes are accessed using consecutive byte addresses. The word index remains fixed, while address bits `[1:0]` determine which byte is selected. Each selected byte is correctly zero-extended to 32 bits.
+
+The final byte, `0x80`, produces `0x00000080`, corresponding to the unsigned decimal value `128`.
+
+The simulation waveform verifies the correct operation for all four byte offsets.
 
 "The LBU datapath successfully selects all four bytes from the preloaded
 32-bit word. The word index remains constant at 4, while address bits
